@@ -4158,9 +4158,6 @@ public class PhoneAccessibilityService extends AccessibilityService {
      * distinct targets without index (ambiguous_selector).
      */
     public JSONObject tapText(JSONObject p, long deadline) throws Exception {
-        if (Looper.myLooper() == getMainLooper()) {
-            throw BridgeException.notSent("internal_error", "tap_text requires an RPC worker.");
-        }
         validateOptions(p, TAP_TEXT_KEYS, true, "phone.tapText", null);
         String text = p.optString("text", "");
         boolean exact = p.optBoolean("exact", false);
