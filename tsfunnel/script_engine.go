@@ -640,6 +640,7 @@ type exporter struct {
 	stack               map[*goja.Object]bool
 	jsonParams          bool
 	rejectUndefinedKeys map[string]bool
+	allowArrays         bool
 }
 
 type undefinedPropError struct {
@@ -731,7 +732,7 @@ func (e *exporter) value(v goja.Value, depth int) (any, error) {
 		if depth == 0 || obj.Prototype() != e.s.arrayPrototype {
 			return nil, errOptionObject
 		}
-	} else if e.rejectUndefinedKeys != nil {
+	} else if e.rejectUndefinedKeys != nil && !(e.allowArrays && depth > 0 && obj.ClassName() == "Array" && obj.Prototype() == e.s.arrayPrototype) {
 		if obj.ExportType() != reflect.TypeOf(map[string]any{}) || obj.ClassName() != "Object" {
 			return nil, errOptionObject
 		}
@@ -1186,6 +1187,7 @@ func (s *scriptRun) objArg(name string, mutating bool, v goja.Value) map[string]
 	}
 	e := s.newExporter(maxScriptResultBytes)
 	e.rejectUndefinedKeys = strictDefinedKeys
+	e.allowArrays = name == "batch"
 	x, err := e.export(v)
 	if err != nil {
 		if errors.Is(err, errOptionObject) {
