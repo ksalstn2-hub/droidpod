@@ -36,15 +36,15 @@ final class RpcDispatcher {
     /** Where the RPC handler puts the calling client's id among an action's parameters. */
     static final String PARAM_CALLER_ID = "_caller_id";
     private static final Set<String> MUTATING = new HashSet<>(Arrays.asList(
-            "click", "type", "clipboard", "files", "scroll", "drag", "pinch", "key", "global_action", "open_app",
+            "click", "tap_text", "type", "clipboard", "files", "scroll", "drag", "pinch", "key", "global_action", "open_app",
             "open_url", "notification_action", "reply_notification", "read_list", "update"));
     private static final Set<String> OVERLAY_ACTIONS = new HashSet<>(Arrays.asList(
-            "get_tree", "read_text", "screenshot", "wait", "click", "type", "clipboard", "scroll", "drag", "pinch", "key", "global_action",
+            "get_tree", "read_text", "screenshot", "wait", "click", "tap_text", "type", "clipboard", "scroll", "drag", "pinch", "key", "global_action",
             "open_app", "open_url", "notification_action", "read_list", "update"));
 
     /** Actions that capture or touch whatever is on screen right now. */
     private static final Set<String> SCREEN_INPUTS = new HashSet<>(Arrays.asList(
-            "screenshot", "click", "type", "clipboard", "scroll", "drag", "pinch", "key", "read_list"));
+            "screenshot", "click", "tap_text", "type", "clipboard", "scroll", "drag", "pinch", "key", "read_list"));
     // The condition can clear before the input returns; the original refusal still ends the hold.
     private static final Set<String> HOLD_CANCELLATIONS = new HashSet<>(Arrays.asList(
             "paused", "screen_off", "device_locked", "blocked_app", "protected_ui", "blocked_notification"));
@@ -416,6 +416,10 @@ final class RpcDispatcher {
                 if ("get".equals(op)) return "get";
                 return "copy -> " + shorten(p.optString("destination", ""));
             }
+            case "tap_text":
+                return "tap \"" + shorten(p.optString("text")) + "\""
+                        + (p.has("index") ? " index=" + p.optInt("index") : "")
+                        + (p.optBoolean("exact") ? " exact" : "");
             case "click": {
                 String how;
                 if (p.has("node_id")) {
@@ -714,6 +718,9 @@ final class RpcDispatcher {
         }
         if ("click".equals(action)) {
             return ax.click(p);
+        }
+        if ("tap_text".equals(action)) {
+            return ax.tapText(p, deadline);
         }
         if ("clipboard".equals(action)) {
             PhoneAccessibilityService.validateOptions(p, CLIPBOARD_KEYS, true, "phone.clipboard", null);
