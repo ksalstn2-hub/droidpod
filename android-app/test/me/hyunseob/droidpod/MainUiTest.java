@@ -407,7 +407,7 @@ final class MainUiTest {
         ui = MainUi.of(in);
         Check.that(!ui.updatePermissionMissing, "a copy that cannot update needs no permission");
         Check.eq(MainUi.Act.OPEN_WEB, ui.updateRun.act, "only the release page is offered");
-        Check.eq("https://github.com/HyunSeob/droidpod/releases/latest", ui.updateRun.url, "which is a fixed address");
+        Check.eq("https://github.com/ksalstn2-hub/droidpod/releases/latest", ui.updateRun.url, "which is a fixed address");
     }
 
     private static void localized() {

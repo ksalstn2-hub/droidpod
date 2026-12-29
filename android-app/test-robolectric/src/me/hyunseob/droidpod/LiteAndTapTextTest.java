@@ -7,7 +7,6 @@ import static org.junit.Assert.fail;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.os.SystemClock;
-import android.view.accessibility.AccessibilityNodeInfo;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -172,12 +171,13 @@ public class LiteAndTapTextTest {
         AtomicInteger clicks = new AtomicInteger();
         // Every clickable button counts its taps; record which label was tapped.
         AtomicReference<String> last = new AtomicReference<>("");
-        for (int i = 0; i < root.info.getChildCount(); i++) {
-            AccessibilityNodeInfo c = root.info.getChild(i);
-            if (c.isClickable()) {
-                shadowOf(c).setOnPerformActionListener((action, args) -> {
+        // Listen on the buttons themselves: getChild() hands out a fresh copy, whose
+        // listener the copy taken during the service's own walk would not have.
+        for (Node child : root.children()) {
+            if (child.info.isClickable()) {
+                shadowOf(child.info).setOnPerformActionListener((action, args) -> {
                     clicks.incrementAndGet();
-                    last.set(String.valueOf(c.getText()));
+                    last.set(String.valueOf(child.info.getText()));
                     return true;
                 });
             }
