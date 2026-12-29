@@ -252,7 +252,7 @@ func (m *networkManager) rebind(ctx context.Context, reason string) (bool, error
 
 	log.Printf("[Network] Triggering Tailscale rebind (reason=%s)", reason)
 	if err := fn(ctx); err != nil {
-		log.Printf("[Network] Tailscale rebind failed: %v", err)
+		log.Printf("[Network] Tailscale rebind failed")
 		return true, err
 	}
 	return true, nil

@@ -62,6 +62,7 @@ type tsWatchdog struct {
 	lastOfflineReason string
 	restarted         bool
 
+	tls     *tlsRecovery
 	recheck chan struct{}
 }
 
@@ -129,6 +130,9 @@ func (w *tsWatchdog) observeNotify(n ipn.Notify) {
 		state := n.State.String()
 		w.health.BackendState = state
 		w.hasSnapshot = true
+		if state != "Running" {
+			w.tls.reset()
+		}
 		if *n.State == ipn.NeedsLogin {
 			w.health.Online = false
 			w.unhealthySince = time.Time{}
@@ -155,6 +159,7 @@ func (w *tsWatchdog) observeStatus(ctx context.Context, st *ipnstate.Status, pro
 
 	w.mu.Lock()
 	if probeErr != nil || st == nil {
+		w.tls.reset()
 		// Treat a local status failure as unhealthy when the host is online.
 		w.health.Online = false
 		w.hasSnapshot = true
@@ -208,9 +213,11 @@ func (w *tsWatchdog) observeStatus(ctx context.Context, st *ipnstate.Status, pro
 		w.health = h
 		w.hasSnapshot = true
 		w.mu.Unlock()
+		w.checkTLS(ctx)
 		return
 	}
 
+	w.tls.reset()
 	w.wasOnline = false
 	if needsLogin {
 		h.Online = false
@@ -293,7 +300,7 @@ func (w *tsWatchdog) runRecovery(ctx context.Context, needLogin, needRebind bool
 		err := w.startLogin(lctx)
 		cancel()
 		if err != nil {
-			log.Printf("[Watchdog] StartLoginInteractive failed: %v", err)
+			log.Printf("[Watchdog] StartLoginInteractive failed")
 			w.mu.Lock()
 			w.loginRequested = false
 			w.mu.Unlock()

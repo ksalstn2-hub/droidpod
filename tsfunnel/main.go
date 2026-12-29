@@ -330,6 +330,9 @@ func (a *App) authenticateBearer(r *http.Request) (rpcCaller, bool) {
 	if c, ok := a.state.Clients[rec.ClientID]; ok {
 		caller.ClientName = c.ClientName
 	}
+	if s := a.transport.Load(); s != nil {
+		s.authenticated.Store(true)
+	}
 	return caller, true
 }
 
@@ -563,6 +566,13 @@ func main() {
 			_ = public.Close()
 		},
 	)
+	if mode == modeFunnel {
+		wd.tls = &tlsRecovery{
+			stats: &public.stats, slots: public.slots,
+			path:  filepath.Join(stateDir, "tls-restart"),
+			probe: app.funnelTLSTimedOut,
+		}
+	}
 	app.watchdog.Store(wd)
 	go wd.run(watchdogCtx, lc, watchdogPollInterval)
 
@@ -578,7 +588,7 @@ func main() {
 	}()
 
 	if err := <-serveErr; err != nil {
-		log.Fatalf("http.Serve failed: %v", err)
+		log.Fatal("http.Serve failed")
 	}
 }
 

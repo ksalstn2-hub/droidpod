@@ -89,9 +89,11 @@ func (publicErrorLog) Write(p []byte) (int, error) {
 // Fixed-size, process-local counters. No peer, hostname, request, token or
 // error string is retained. A reused request may cross a reporting boundary.
 type transportStats struct {
-	mu       sync.Mutex
-	window   transportWindow
-	lifetime transportSnapshot
+	mu            sync.Mutex
+	window        transportWindow
+	lifetime      transportSnapshot
+	stall         tlsStall
+	authenticated atomic.Bool
 }
 
 // These observations survive take(). Only the sealed control API reads them.
@@ -126,26 +128,33 @@ type transportWindow struct {
 }
 
 func (s *transportStats) handshake(t handshakeTiming, elapsed time.Duration, resumed bool, err error) {
+	s.handshakeWithClock(t, elapsed, resumed, err, time.Now)
+}
+
+func (s *transportStats) handshakeWithClock(t handshakeTiming, elapsed time.Duration, resumed bool, err error, clock func() time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := clock()
 	w := &s.window
 	w.helloMax = max(w.helloMax, t.hello)
 	w.certMax = max(w.certMax, t.cert)
 	if err != nil {
 		w.failed++
 		s.lifetime.Failed++
-		s.lifetime.FailedAt = time.Now().UnixMilli()
+		s.lifetime.FailedAt = now.UnixMilli()
 		w.failedMax = max(w.failedMax, elapsed)
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
 			w.timedOut++
 			s.lifetime.Timeouts++
+			s.stall.timeout(now)
 		}
 		return
 	}
 	w.ok++
 	s.lifetime.OK++
-	s.lifetime.OKAt = time.Now().UnixMilli()
+	s.stall = tlsStall{}
+	s.lifetime.OKAt = now.UnixMilli()
 	if resumed {
 		w.resumed++
 	}
