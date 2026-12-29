@@ -462,7 +462,7 @@ final class RpcDispatcher {
                 ax.guardScreen(input, deadline);
                 checkBatchState(limit);
                 r = "sleep".equals(action) ? batchSleep(args.getInt("ms"), limit)
-                        : dispatchInner(action, stepArgs, deadline);
+                        : dispatchInner(action, stepArgs, limit);
             } catch (BridgeException e) {
                 r = e.toJson(input);
             } catch (Throwable t) {
@@ -528,6 +528,9 @@ final class RpcDispatcher {
                 out.put("screen", gt.get("screen"));
             } catch (BridgeException e) {
                 out.put("screen_skipped", e.code);
+            } catch (Exception e) {
+                Log.e(TAG, "Batch final screen failed", e);
+                out.put("screen_skipped", "internal_error");
             }
         }
         return out;
