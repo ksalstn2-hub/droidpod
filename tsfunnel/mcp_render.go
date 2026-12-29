@@ -43,6 +43,7 @@ var errorHints = map[string]string{
 	"no_focused_field":               "Tap the intended field. Use a candidate node_id only if it identifies that field.",
 	"no_ime_action":                  "Click the app's send or search button instead of submit.",
 	"node_disabled":                  "The control is disabled; something else on screen must be completed first.",
+	"not_clickable":                 "That text is not inside a clickable control; tap a button, row or switch instead.",
 	"notification_changed":           "Call phone.notifications() again and verify the conversation or button before using a fresh key.",
 	"notification_gone":              "Call phone.notifications() again and verify the current notification. A missing key says nothing about a previous attempt.",
 	"not_replyable":                  "Open the app to reply instead.",
