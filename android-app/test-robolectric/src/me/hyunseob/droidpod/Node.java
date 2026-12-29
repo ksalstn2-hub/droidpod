@@ -121,6 +121,11 @@ final class Node {
         return this;
     }
 
+    /** The children as built here, not the copies AccessibilityNodeInfo.getChild() hands out. */
+    List<Node> children() {
+        return kids;
+    }
+
     /** Puts this view and everything under it into a window. */
     void into(AccessibilityWindowInfo window) {
         shadowOf(info).setAccessibilityWindowInfo(window);

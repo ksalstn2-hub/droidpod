@@ -8,9 +8,9 @@ final class UpdateRulesTest {
         String[] notAReleasePage = {
             null, "", UpdateRules.RELEASES, tag + "0.8.0", tag + "v0.8", tag + "v0.8.0-beta", tag + "v0.8.0/../../x",
             tag + "v0.8.0?x", tag + "v0.8.0\n", tag + "v9999999.0.0",
-            "http://github.com/HyunSeob/droidpod/releases/tag/v0.8.0",
+            "http://github.com/ksalstn2-hub/droidpod/releases/tag/v0.8.0",
             "https://github.com/evil/droidpod/releases/tag/v0.8.0",
-            "https://github.com.evil.example/HyunSeob/droidpod/releases/tag/v0.8.0",
+            "https://github.com.evil.example/ksalstn2-hub/droidpod/releases/tag/v0.8.0",
             "https://evil.example/?u=" + tag + "v0.8.0",
         };
         for (String u : notAReleasePage) Check.eq("", UpdateRules.versionOfRelease(u), "not a release page: " + u);
@@ -38,7 +38,7 @@ final class UpdateRulesTest {
         Check.eq("droidpod-v0.8.0-armeabi-v7a.apk", UpdateRules.apkName("0.8.0", new String[] {"x86", "armeabi-v7a"}),
                 "skip unsupported ABIs");
         Check.eq("", UpdateRules.apkName("0.8.0", new String[] {"x86", "riscv64"}), "no file for other processors");
-        Check.eq("https://github.com/HyunSeob/droidpod/releases/download/v0.8.0/SHA256SUMS.txt",
+        Check.eq("https://github.com/ksalstn2-hub/droidpod/releases/download/v0.8.0/SHA256SUMS.txt",
                 UpdateRules.downloadUrl("0.8.0", UpdateRules.SUMS_FILE), "where a release's files are");
 
         String a = repeat('a'), b = repeat('B');
