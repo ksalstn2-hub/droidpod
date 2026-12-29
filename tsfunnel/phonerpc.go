@@ -138,7 +138,7 @@ var knownRPCActions = map[string]bool{
 	"browser_revoke":           true,
 
 	"status": true, "get_tree": true, "find": true, "read_text": true, "screenshot": true, "wait": true,
-	"click": true, "type": true, "clipboard": true, "scroll": true, "drag": true,
+	"click": true, "tap_text": true, "type": true, "clipboard": true, "scroll": true, "drag": true,
 	"pinch": true, "key": true, "global_action": true, "open_app": true, "open_url": true,
 	"list_apps": true, "get_notifications": true, "reply_notification": true, "notification_action": true, "read_list": true,
 	"files": true, "release": true, "update": true, "pairing_code": true,

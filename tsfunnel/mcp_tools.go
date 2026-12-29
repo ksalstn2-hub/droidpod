@@ -147,7 +147,7 @@ func inputTargetProp() map[string]any {
 // These are private Android RPC options, also used to generate method types.
 var phoneSchemas = map[string]map[string]any{
 	"get_tree": schema(nil, map[string]any{
-		"format":           withDefault(enumProp("", "compact", "json"), "compact"),
+		"format":           withDefault(enumProp("", "compact", "lite", "json"), "compact"),
 		"only_interactive": withDefault(prop("boolean", ""), true),
 		"max_nodes":        bounded(10, 300, 120, ""),
 		"settle":           settleProp,
@@ -175,6 +175,12 @@ var phoneSchemas = map[string]map[string]any{
 		"return_screenshot": returnScreenshotProp,
 		"return_tree":       returnTreeProp,
 		"settle":            settleProp,
+	}),
+	"tap_text": schema([]string{"text"}, map[string]any{
+		"text":       nonblank(""),
+		"exact":      withDefault(prop("boolean", "Accept only an exact text or description match."), false),
+		"index":      indexProp,
+		"timeout_ms": bounded(0, 5000, 2000, "Wait for the screen to change. Zero taps and returns the tree."),
 	}),
 	"clipboard": schema([]string{"action"}, map[string]any{
 		"action": enumProp("", "read", "write"),

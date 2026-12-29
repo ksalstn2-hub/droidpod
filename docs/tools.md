@@ -368,6 +368,14 @@ not answer, the call fails and the screen is free when the 30 seconds are over.
 
 ## The screen tree
 
+Use `phone.read({format:"lite"}).tree` for short lines with target centers and plain
+static labels. Empty wrappers collapse. Use `phone.tapText("Next", {exact:true})`
+to tap once and get a settled lite screen in one RPC. Text and descriptions match
+without regard to case. Exact matches win. For ties, inspect the candidates before
+passing a zero-based `index` in reading order. The change check samples visible
+content for up to `timeout_ms` (0–5000, default 2000) before fast settling.
+A result with `changed:false` still means the tap was sent. Do not replay it.
+
 `phone.read()` defaults to JSON. The compact text representation looks like this.
 
 ```
