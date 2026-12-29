@@ -588,7 +588,7 @@ func main() {
 	}()
 
 	if err := <-serveErr; err != nil {
-		log.Fatal("http.Serve failed")
+		log.Fatalf("http.Serve failed: %v", err)
 	}
 }
 

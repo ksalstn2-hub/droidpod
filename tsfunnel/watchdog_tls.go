@@ -78,7 +78,16 @@ func probeTLSDeadline(ctx context.Context, c net.Conn, host string) bool {
 	hctx, cancel := context.WithTimeout(ctx, publicHeaderTimeout)
 	defer cancel()
 	err := tls.Client(c, &tls.Config{ServerName: host}).HandshakeContext(hctx)
-	return ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
+	if ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	// A connection deadline set by crypto/tls on context expiry surfaces as
+	// a timeout net.Error on some transports rather than the context error.
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // One poller. Never hold either mutex across I/O or callbacks. Lock order
@@ -144,7 +153,13 @@ func (w *tsWatchdog) checkTLS(ctx context.Context) {
 		}
 		return
 	}
-	if !r.reserve(w.now()) || !valid(func() { w.restarted = true }) {
+	if !valid(func() { w.restarted = true }) {
+		return
+	}
+	if !r.reserve(w.now()) {
+		w.mu.Lock()
+		w.restarted = false
+		w.mu.Unlock()
 		return
 	}
 	w.runRecovery(ctx, false, false, tlsStallReason)
@@ -160,7 +175,9 @@ func (r *tlsRecovery) reserve(now time.Time) bool {
 	data, err := os.ReadFile(r.path)
 	if err == nil {
 		last, e := time.Parse(time.RFC3339Nano, string(data))
-		if e != nil || now.Sub(last) < tlsRestartCooldown || !r.stats.authenticated.Load() {
+		// A wall clock that jumped backwards (NTP/network time sync) must not
+		// lock the cooldown until the clock catches up.
+		if e != nil || (!now.Before(last) && now.Sub(last) < tlsRestartCooldown) || !r.stats.authenticated.Load() {
 			return false
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

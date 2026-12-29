@@ -300,7 +300,7 @@ func (w *tsWatchdog) runRecovery(ctx context.Context, needLogin, needRebind bool
 		err := w.startLogin(lctx)
 		cancel()
 		if err != nil {
-			log.Printf("[Watchdog] StartLoginInteractive failed")
+			log.Printf("[Watchdog] StartLoginInteractive failed: %v", err)
 			w.mu.Lock()
 			w.loginRequested = false
 			w.mu.Unlock()
