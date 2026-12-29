@@ -267,6 +267,24 @@ func checkProperty(path, key string, v any, p map[string]any) string {
 				return path + " exceeds 500 UTF-16 units."
 			}
 		}
+	case "array":
+		arr, ok := v.([]any)
+		if !ok {
+			return path + " must be an array."
+		}
+		if min, ok := p["minItems"].(int); ok && len(arr) < min {
+			return fmt.Sprintf("%s must have at least %d items.", path, min)
+		}
+		if max, ok := p["maxItems"].(int); ok && len(arr) > max {
+			return fmt.Sprintf("%s must have at most %d items.", path, max)
+		}
+		if items, ok := p["items"].(map[string]any); ok {
+			for i, item := range arr {
+				if msg := checkProperty(fmt.Sprintf("%s[%d]", path, i), "", item, items); msg != "" {
+					return msg
+				}
+			}
+		}
 	case "object":
 		obj, ok := v.(map[string]any)
 		if !ok || obj == nil {
@@ -337,6 +355,8 @@ func validateToolArgsErr(name string, args map[string]any) error {
 	return nil
 }
 
+var batchSleepSchema = schema([]string{"ms"}, map[string]any{"ms": integer(0, 2000, "")})
+
 func validateActionArgs(action, ctx string, m map[string]any) *phoneError {
 	c, ok := inputContracts[action]
 	if !ok {
@@ -344,6 +364,47 @@ func validateActionArgs(action, ctx string, m map[string]any) *phoneError {
 	}
 	if msg := checkObject(ctx, m, c.schema); msg != "" {
 		return &phoneError{outcomeNotSent, "invalid_args", msg}
+	}
+	if action == "batch" {
+		// checkObject has checked every item and excluded nested batches.
+		for i, raw := range m["steps"].([]any) {
+			step := raw.(map[string]any)
+			args, _ := step["args"].(map[string]any)
+			name := step["action"].(string)
+			path := fmt.Sprintf("%s.steps[%d].args", ctx, i)
+			if name == "sleep" {
+				if msg := checkObject(path, args, batchSleepSchema); msg != "" {
+					return &phoneError{outcomeNotSent, "invalid_args", msg}
+				}
+				continue
+			}
+			if pe := validateActionArgs(name, path, args); pe != nil {
+				return pe
+			}
+			switch name {
+			case "click":
+				if args["return_screenshot"] == true {
+					return &phoneError{outcomeNotSent, "invalid_args", path + " cannot request a screenshot."}
+				}
+				if args["raw"] == true || args["screenshot_id"] != nil || args["coord_space"] == "screenshot" {
+					return &phoneError{outcomeNotSent, "invalid_args", path + " cannot request a raw tap or a screenshot."}
+				}
+			case "get_tree":
+				if args["format"] == "json" {
+					return &phoneError{outcomeNotSent, "invalid_args", path + ".format must be compact or lite."}
+				}
+			case "key":
+				if args["key"] == "paste" || args["key"] == "select_all" {
+					return &phoneError{outcomeNotSent, "invalid_args", path + ".key is not allowed in batch."}
+				}
+			case "global_action":
+				switch args["action"] {
+				case "back", "home", "recents":
+				default:
+					return &phoneError{outcomeNotSent, "invalid_args", path + ".action must be back, home or recents."}
+				}
+			}
+		}
 	}
 	for _, r := range c.rules {
 		if !r.matches(m) {

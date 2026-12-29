@@ -36,15 +36,15 @@ final class RpcDispatcher {
     /** Where the RPC handler puts the calling client's id among an action's parameters. */
     static final String PARAM_CALLER_ID = "_caller_id";
     private static final Set<String> MUTATING = new HashSet<>(Arrays.asList(
-            "click", "tap_text", "type", "clipboard", "files", "scroll", "drag", "pinch", "key", "global_action", "open_app",
+            "batch", "click", "tap_text", "type", "clipboard", "files", "scroll", "drag", "pinch", "key", "global_action", "open_app",
             "open_url", "notification_action", "reply_notification", "read_list", "update"));
     private static final Set<String> OVERLAY_ACTIONS = new HashSet<>(Arrays.asList(
-            "get_tree", "read_text", "screenshot", "wait", "click", "tap_text", "type", "clipboard", "scroll", "drag", "pinch", "key", "global_action",
+            "get_tree", "read_text", "screenshot", "wait", "wait_for_text", "batch", "click", "tap_text", "type", "clipboard", "scroll", "drag", "pinch", "key", "global_action",
             "open_app", "open_url", "notification_action", "read_list", "update"));
 
     /** Actions that capture or touch whatever is on screen right now. */
     private static final Set<String> SCREEN_INPUTS = new HashSet<>(Arrays.asList(
-            "screenshot", "click", "tap_text", "type", "clipboard", "scroll", "drag", "pinch", "key", "read_list"));
+            "batch", "screenshot", "click", "tap_text", "type", "clipboard", "scroll", "drag", "pinch", "key", "read_list"));
     // The condition can clear before the input returns; the original refusal still ends the hold.
     private static final Set<String> HOLD_CANCELLATIONS = new HashSet<>(Arrays.asList(
             "paused", "screen_off", "device_locked", "blocked_app", "protected_ui", "blocked_notification"));
@@ -278,6 +278,261 @@ final class RpcDispatcher {
         ax.overlayActionEnd(leaseTtlMs);
     }
 
+    private static final long BATCH_RESERVE_MS = 1500;
+    private static final Set<String> BATCH_KEYS = new HashSet<>(Arrays.asList("steps", "stop_on_error", "return_screen"));
+    private static final Set<String> BATCH_KEY_NAMES = new HashSet<>(Arrays.asList(
+            "enter", "backspace", "delete", "tab", "escape", "move_home", "move_end", "page_up", "page_down",
+            "dpad_up", "dpad_down", "dpad_left", "dpad_right", "dpad_center"));
+    private static final Set<String> BATCH_TERMINAL = new HashSet<>(Arrays.asList(
+            "paused", "blocked_app", "protected_ui", "deadline_exceeded", "device_locked",
+            "owner_control", "revoked", "screen_off", "busy", "accessibility_disabled",
+            "update_running", "blocked_notification"));
+    /** Steps whose own screens are thrown away: do not pay for a tree the reply never carries. */
+    private static final Set<String> BATCH_TREE_STEPS = new HashSet<>(Arrays.asList(
+            "click", "type", "scroll", "key", "global_action"));
+
+    private static BridgeException badBatch(String message) {
+        return BridgeException.notSent("invalid_args", "phone.batch: " + message);
+    }
+
+    private static void validateBatchStep(JSONObject step, int i) throws BridgeException {
+        if (step == null || !(step.opt("action") instanceof String)
+                || step.length() != (step.has("args") ? 2 : 1)) {
+            throw badBatch("Step " + i + " needs a string action and optional args only.");
+        }
+        String action = step.optString("action");
+        JSONObject args = step.has("args") ? step.optJSONObject("args") : new JSONObject();
+        if (args == null || args.has(PARAM_CALLER_ID)) throw badBatch("Invalid args object at step " + i + ".");
+        Set<String> allowed;
+        switch (action) {
+            case "tap_text": allowed = PhoneAccessibilityService.TAP_TEXT_KEYS; break;
+            case "wait_for_text": allowed = PhoneAccessibilityService.WAIT_FOR_TEXT_KEYS; break;
+            case "click": allowed = PhoneAccessibilityService.CLICK_KEYS; break;
+            case "type": allowed = PhoneAccessibilityService.TYPE_KEYS; break;
+            case "scroll": allowed = PhoneAccessibilityService.SCROLL_KEYS; break;
+            case "key": allowed = PhoneAccessibilityService.KEY_KEYS; break;
+            case "global_action": allowed = PhoneAccessibilityService.GLOBAL_ACTION_KEYS; break;
+            case "get_tree": allowed = PhoneAccessibilityService.GET_TREE_KEYS; break;
+            case "sleep":
+                Integer ms = PhoneAccessibilityService.strictInt(args, "ms", true);
+                if (args.length() != 1 || ms == null || ms < 0 || ms > 2000) {
+                    throw badBatch("sleep requires only ms (0..2000).");
+                }
+                return;
+            default: throw badBatch("Action not allowed at step " + i + ".");
+        }
+        // phone.type explicitly permits replacing a field with an empty string.
+        PhoneAccessibilityService.validateOptions(args, allowed, true,
+                "type".equals(action) ? "phone.type" : "phone.batch " + action, null);
+        PhoneAccessibilityService.parseSettle(args, true);
+        PhoneAccessibilityService.validateBatchTarget(args, "target", "type".equals(action));
+        PhoneAccessibilityService.validateBatchTarget(args, "within", false);
+        if (args.has("screenshot_id") || "screenshot".equals(args.opt("coord_space"))) {
+            throw badBatch("Screenshots are not allowed in batch.");
+        }
+        if (args.has("coord_space")) {
+            if (!"screen".equals(args.opt("coord_space"))
+                    || (!args.has("x") && !args.has("x1"))) {
+                throw badBatch("Invalid coordinate space.");
+            }
+        }
+        switch (action) {
+            case "tap_text":
+            case "wait_for_text":
+                if (!args.has("text")) throw badBatch(action + " requires text.");
+                PhoneAccessibilityService.boundedInt(args, "timeout_ms", 0, 0,
+                        "tap_text".equals(action) ? 5000 : 10000, true);
+                break;
+            case "key":
+                if (!BATCH_KEY_NAMES.contains(args.opt("key"))) throw badBatch("Key not allowed.");
+                PhoneAccessibilityService.boundedInt(args, "repeat", 1, 1, 20, true);
+                break;
+            case "global_action":
+                if (!Arrays.asList("back", "home", "recents").contains(args.opt("action"))) {
+                    throw badBatch("Use back, home or recents.");
+                }
+                break;
+            case "get_tree":
+                if (args.has("format") && !Arrays.asList("lite", "compact").contains(args.opt("format"))) {
+                    throw badBatch("batch get_tree supports compact or lite only.");
+                }
+                PhoneAccessibilityService.boundedInt(args, "max_nodes", 120, 10, 300, true);
+                break;
+            case "type":
+                if (!args.has("text") && !args.optBoolean("submit")) throw badBatch("type needs text or submit.");
+                if (args.has("node_id") && args.has("target")) throw badBatch("Choose node_id or target.");
+                break;
+            case "click":
+                if (args.optBoolean("return_screenshot")) throw badBatch("Screenshots are not allowed.");
+                if (args.optBoolean("double_click") && args.optBoolean("long_click")) {
+                    throw badBatch("Choose double_click or long_click.");
+                }
+                boolean selector = false;
+                for (String k : Arrays.asList("text", "desc", "hint", "res_id", "class", "text_regex", "clickable", "editable")) {
+                    if (args.has(k)) selector = true;
+                }
+                boolean xy = args.has("x");
+                if (xy != args.has("y") || (xy ? 1 : 0) + (selector ? 1 : 0)
+                        + (args.has("target") ? 1 : 0) + (args.has("node_id") ? 1 : 0) != 1) {
+                    throw badBatch("click needs one selector, target, node_id or x/y pair.");
+                }
+                if (args.optBoolean("raw")) {
+                    throw badBatch("raw is not allowed in batch.");
+                }
+                if (!selector && (args.has("within") || args.has("index"))) throw badBatch("Missing selector.");
+                break;
+            case "scroll":
+                int coords = 0;
+                for (String k : Arrays.asList("x1", "y1", "x2", "y2")) if (args.has(k)) coords++;
+                if (coords != 0 && coords != 4) throw badBatch("Incomplete swipe coordinates.");
+                if ((coords == 0 && args.has("duration_ms")) || (coords > 0
+                        && (args.has("direction") || args.has("node_id") || args.has("until_text")))) {
+                    throw badBatch("Use a coordinate swipe or a directional scroll.");
+                }
+                if (args.has("direction") && !Arrays.asList("up", "down", "left", "right").contains(args.opt("direction"))) {
+                    throw badBatch("Invalid scroll direction.");
+                }
+                if (!args.has("until_text") && (args.has("max_scrolls") || args.has("exact"))) {
+                    throw badBatch("max_scrolls and exact require until_text.");
+                }
+                PhoneAccessibilityService.boundedInt(args, "max_scrolls", 8, 1, 25, true);
+                PhoneAccessibilityService.boundedInt(args, "duration_ms", 300, 50, 3000, true);
+                break;
+        }
+    }
+
+    private void checkBatchState(long limit) throws BridgeException {
+        if (InputPauseGuard.blocked(ctx)) throw BridgeException.guarded("paused", "DroidPod was paused on the phone.");
+        if (BrowserDisplay.privateScreen()) {
+            throw BridgeException.guarded("protected_ui", "The on-device browser is private.");
+        }
+        if (SystemClock.uptimeMillis() >= limit) {
+            throw BridgeException.notSent("deadline_exceeded", "No time left for another batch step.");
+        }
+    }
+
+    private JSONObject batchSleep(int ms, long limit) throws Exception {
+        long start = SystemClock.uptimeMillis();
+        while (true) {
+            checkBatchState(limit);
+            long now = SystemClock.uptimeMillis();
+            long left = Math.min(start + ms, limit) - now;
+            if (left <= 0) {
+                checkBatchState(limit);
+                return new JSONObject().put("slept_ms", now - start);
+            }
+            Thread.sleep(Math.min(50, left));
+        }
+    }
+
+    private JSONObject runBatch(JSONObject p, long deadline) throws Exception {
+        PhoneAccessibilityService.validateOptions(p, BATCH_KEYS, true, "phone.batch", null);
+        JSONArray steps = p.optJSONArray("steps");
+        if (steps == null || steps.length() < 1 || steps.length() > 8) {
+            throw badBatch("Provide 1 to 8 steps.");
+        }
+        for (int i = 0; i < steps.length(); i++) validateBatchStep(steps.optJSONObject(i), i);
+
+        boolean stop = p.optBoolean("stop_on_error", true);
+        long limit = deadline - BATCH_RESERVE_MS;
+        JSONArray results = new JSONArray();
+        int first = -1;
+        boolean sent = false;
+        boolean anyUnknown = false;
+        JSONObject terminal = null;
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.getJSONObject(i);
+            String action = step.getString("action");
+            JSONObject args = step.optJSONObject("args");
+            if (args == null) args = new JSONObject();
+            boolean input = MUTATING.contains(action);
+            // Input steps drop the intermediate tree and settle fast: the reply never carries it.
+            JSONObject stepArgs = args;
+            if (BATCH_TREE_STEPS.contains(action)) {
+                stepArgs = new JSONObject(args.toString());
+                if (!stepArgs.has("return_tree")) stepArgs.put("return_tree", false);
+                if (!stepArgs.has("settle")) stepArgs.put("settle", "fast");
+            }
+            JSONObject r;
+            try {
+                checkBatchState(limit);
+                PhoneAccessibilityService ax = PhoneAccessibilityService.instance;
+                if (ax == null) throw AccessibilityMonitor.disconnected(ctx);
+                // Input steps (global_action included) may not touch DroidPod's own screen.
+                ax.guardScreen(input, deadline);
+                checkBatchState(limit);
+                r = "sleep".equals(action) ? batchSleep(args.getInt("ms"), limit)
+                        : dispatchInner(action, stepArgs, deadline);
+            } catch (BridgeException e) {
+                r = e.toJson(input);
+            } catch (Throwable t) {
+                Log.e(TAG, "Batch step " + action + " failed", t);
+                r = (input ? BridgeException.unknown("internal_error", String.valueOf(t))
+                        : BridgeException.failed("internal_error", String.valueOf(t))).toJson(input);
+            }
+            // An input step makes tree generations taken before it stale for the next step too.
+            if (input) {
+                PhoneAccessibilityService after = PhoneAccessibilityService.instance;
+                if (after != null) after.noteInput();
+            }
+            // A step whose attached screen says a protection was hit (capture() reports it in
+            // screen.error instead of throwing) ends the batch like any other guard.
+            JSONObject stepScreen = r.optJSONObject("screen");
+            String screenError = stepScreen == null ? "" : stepScreen.optString("error", "");
+            boolean screenGuard = "blocked_app".equals(screenError) || "protected_ui".equals(screenError);
+            JSONObject entry = new JSONObject();
+            java.util.Iterator<String> keys = r.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                if (!"screen".equals(k) || ("get_tree".equals(action) && !screenGuard)) entry.put(k, r.get(k));
+            }
+            entry.put("action", action);
+            if (screenGuard) {
+                entry.put("error_code", screenError);
+                entry.put("error", "A protected screen was reached during the batch.");
+            }
+            results.put(entry);
+            String outcome = entry.optString("outcome", "");
+            boolean unknown = "unknown".equals(outcome);
+            anyUnknown |= unknown;
+            sent |= BridgeException.SENT.equals(outcome);
+            String code = entry.optString("error_code", "");
+            if (!code.isEmpty() || unknown) {
+                if (first < 0) first = i;
+                if (screenGuard || BATCH_TERMINAL.contains(code)) {
+                    terminal = entry;
+                    entry.remove("screen");
+                    break;
+                }
+                if (stop) break;
+            }
+        }
+
+        // Uncertainty outranks success: an input whose delivery is unknown must stay unknown.
+        String overall = anyUnknown ? BridgeException.UNKNOWN
+                : (first < 0 || sent) ? BridgeException.SENT : BridgeException.NOT_SENT;
+        JSONObject out = new JSONObject().put("ok", first < 0).put("results", results).put("outcome", overall);
+        if (first < 0) out.put("completed", steps.length());
+        else out.put("stopped_at", first);
+        if (terminal != null) {
+            return out.put("error_code", terminal.getString("error_code"))
+                    .put("error", terminal.optString("error", terminal.optString("error_code")));
+        }
+        if (p.optBoolean("return_screen", true)) {
+            try {
+                checkBatchState(deadline);
+                PhoneAccessibilityService ax = PhoneAccessibilityService.instance;
+                if (ax == null) throw AccessibilityMonitor.disconnected(ctx);
+                ax.guardScreen(false, deadline);
+                JSONObject gt = ax.getTree(new JSONObject().put("format", "lite"), deadline);
+                out.put("screen", gt.get("screen"));
+            } catch (BridgeException e) {
+                out.put("screen_skipped", e.code);
+            }
+        }
+        return out;
+    }
+
     private static boolean isClipboardWrite(String action, JSONObject p) {
         return "clipboard".equals(action) && "write".equals(p.opt("action"));
     }
@@ -416,6 +671,11 @@ final class RpcDispatcher {
                 if ("get".equals(op)) return "get";
                 return "copy -> " + shorten(p.optString("destination", ""));
             }
+            case "batch":
+                return "batch " + (p.optJSONArray("steps") == null ? 0 : p.optJSONArray("steps").length()) + " steps";
+            case "wait_for_text":
+                return "wait_for_text \"" + shorten(p.optString("text")) + "\""
+                        + (p.optBoolean("gone") ? " gone" : "") + (p.optBoolean("exact") ? " exact" : "");
             case "tap_text":
                 return "tap \"" + shorten(p.optString("text")) + "\""
                         + (p.has("index") ? " index=" + p.optInt("index") : "")
@@ -691,7 +951,7 @@ final class RpcDispatcher {
         // Reading the tree of DroidPod's own screen is allowed (the pairing code
         // is redacted); capturing its pixels or operating it is not.
         boolean readsTree = "get_tree".equals(action) || "wait".equals(action) || "find".equals(action)
-                || "read_text".equals(action);
+                || "read_text".equals(action) || "wait_for_text".equals(action);
         if (readsTree || SCREEN_INPUTS.contains(action)) {
             // A manual browser window is private even while the accessibility tree is rebinding.
             if (BrowserDisplay.privateScreen()) {
@@ -700,6 +960,8 @@ final class RpcDispatcher {
             ax.guardScreen(!readsTree && !isClipboardWrite(action, p), deadline);
         }
 
+        if ("batch".equals(action)) return runBatch(p, deadline);
+        if ("wait_for_text".equals(action)) return ax.waitForText(p, deadline);
         if ("get_tree".equals(action)) {
             return ax.getTree(p, deadline);
         }

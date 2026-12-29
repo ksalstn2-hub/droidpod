@@ -1490,6 +1490,12 @@ func (s *scriptRun) call(name, action string, mutating bool, params map[string]a
 	// A guard can also answer inside the result: the tree a step returns
 	// (screen.error), or the reason a loop stopped (stopped_by). Those end
 	// the script the same way as a top-level error_code.
+	// These stops are terminal for a batch only. Keep other calls catchable.
+	if action == "batch" && (code == "deadline_exceeded" || code == "screen_off" || code == "busy"
+		|| code == "accessibility_disabled" || code == "update_running" || code == "blocked_notification") {
+		s.stop(code, optString(m, "error"), name)
+		return nil
+	}
 	if fatal := nestedFatalCode(m); fatal != "" {
 		msg, _ := m["error"].(string)
 		if msg == "" {

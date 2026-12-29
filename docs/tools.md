@@ -368,6 +368,17 @@ not answer, the call fails and the screen is free when the 30 seconds are over.
 
 ## The screen tree
 
+`phone.waitForText("Done")` checks on the phone until text appears. Use `gone:true`
+for disappearance or `exact:true` for a whole label. The default is 3000 ms
+(0–10000, zero checks once). A timeout returns `matched:false`, elapsed
+`waited_ms` and the lite screen.
+
+`phone.batch({steps:[{action:"tap_text",args:{text:"Next"}},{action:"wait_for_text",args:{text:"Done"}}]})`
+validates 1–8 steps before running them in one RPC. Check `ok`, `results` and
+`stopped_at` before retrying. Guards always stop execution, even with
+`stop_on_error:false`. Set `return_screen:false` to omit the final lite screen.
+Only explicit `get_tree` steps keep their own screens.
+
 Use `phone.read({format:"lite"}).tree` for short lines with target centers and plain
 static labels. Empty wrappers collapse. Use `phone.tapText("Next", {exact:true})`
 to tap once and get a settled lite screen in one RPC. Text and descriptions match
