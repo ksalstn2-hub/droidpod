@@ -49,6 +49,11 @@ func (a *App) canProbeIdleFunnel() bool {
 	a.mu.Lock()
 	paired := len(a.state.Tokens) > 0
 	a.mu.Unlock()
+	// Every public call is tracked from the start of its POST /mcp request to
+	// its answer, including the long phone actions: a phone.batch (45 s budget)
+	// and a phone.wait_for_text (15 s budget, at most 10 s of waiting) stay
+	// inside one run well under funnelIdle, so idle probing never starts in the
+	// middle of a batch or a wait and rebinds the Funnel under it.
 	a.runsMu.Lock()
 	busy := len(a.runs) > 0
 	a.runsMu.Unlock()
