@@ -28,7 +28,7 @@ final class Diagnostics {
     private static final int MAX_INGRESS = 16; // maxFunnelEndpoints in funnel_check.go
     static final long SLOW_RPC_MS = 3000L;
     private static final Set<String> KNOWN_ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "status", "get_tree", "find", "read_text", "screenshot", "wait", "click", "type", "clipboard", "scroll",
+            "batch", "wait_for_text", "status", "get_tree", "find", "read_text", "screenshot", "wait", "click", "tap_text", "type", "clipboard", "scroll",
             "drag", "pinch", "key", "global_action", "open_app", "open_url", "list_apps",
             "get_notifications", "reply_notification", "notification_action", "read_list", "files", "release", "update",
             "pairing_code", "take_begin", "take_frame", "take_input", "take_idle_end", "take_end",

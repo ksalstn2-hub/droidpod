@@ -100,6 +100,13 @@ public class PhoneAccessibilityService extends AccessibilityService {
     private static final long SCROLL_LOOP_BUDGET_MS = 12000;
     private static final int WAIT_MAX_MS = 10000;
     private static final int WAIT_EVENT_GAP_MS = 32;
+    /** tap_text: how long it waits for the screen to change, and the most it may wait. */
+    private static final int TAP_TEXT_WAIT_MS = 2000;
+    private static final int TAP_TEXT_MAX_MS = 5000;
+    private static final int TAP_TEXT_POLL_MS = 80;
+    private static final int WAIT_FOR_TEXT_MS = 3000;
+    private static final int WAIT_FOR_TEXT_MAX_MS = 10000;
+    private static final int WAIT_FOR_TEXT_POLL_MS = 120;
     /** How long an app that was gone for a moment has to stay before it counts as where a link ended. */
     private static final long GIVE_WAY_MS = 700;
 
@@ -616,13 +623,13 @@ public class PhoneAccessibilityService extends AccessibilityService {
             "text", "desc", "hint", "text_regex", "res_id", "class", "editable", "clickable", "within", "index");
     private static final Set<String> TYPE_SELECTOR_HINT_KEYS = keys(
             "desc", "hint", "text_regex", "res_id", "class", "editable", "clickable", "within", "index");
-    private static final Set<String> GET_TREE_KEYS = keys("format", "only_interactive", "max_nodes", "settle");
+    static final Set<String> GET_TREE_KEYS = keys("format", "only_interactive", "max_nodes", "settle");
     private static final Set<String> READ_TEXT_KEYS = keys(
             "node_id", "text", "desc", "hint", "text_regex", "res_id", "class", "editable", "clickable",
             "within", "index", "take", "max_text_len");
     private static final Set<String> FIND_KEYS = keys(
             "text", "desc", "hint", "text_regex", "res_id", "class", "editable", "clickable", "within", "index", "max", "settle");
-    private static final Set<String> CLICK_KEYS = keys(
+    static final Set<String> CLICK_KEYS = keys(
             "node_id", "target", "text", "desc", "hint", "text_regex", "res_id", "class", "editable", "clickable", "within", "index",
             "x", "y", "coord_space", "screenshot_id", "raw", "long_click", "double_click",
             "return_screenshot", "return_tree", "settle");
@@ -633,19 +640,21 @@ public class PhoneAccessibilityService extends AccessibilityService {
     private static final Set<String> PINCH_KEYS = keys(
             "scale", "node_id", "center_x", "center_y", "coord_space", "screenshot_id",
             "duration_ms", "return_screenshot", "return_tree", "settle");
-    private static final Set<String> KEY_KEYS = keys("key", "repeat", "return_tree", "settle");
-    private static final Set<String> TYPE_KEYS = keys(
+    static final Set<String> KEY_KEYS = keys("key", "repeat", "return_tree", "settle");
+    static final Set<String> TYPE_KEYS = keys(
             "text", "node_id", "target", "append", "ime_fallback", "submit", "return_tree", "settle");
-    private static final Set<String> SCROLL_KEYS = keys(
+    static final Set<String> SCROLL_KEYS = keys(
             "direction", "node_id", "until_text", "exact", "max_scrolls",
             "x1", "y1", "x2", "y2", "duration_ms", "coord_space", "screenshot_id", "return_tree", "settle");
     private static final Set<String> WAIT_KEYS = keys(
             "text", "text_gone", "exact", "package", "desc", "hint", "text_regex", "res_id", "class",
             "editable", "clickable", "within", "timeout_ms", "return_tree", "settle");
-    private static final Set<String> READ_LIST_KEYS = keys(
+    static final Set<String> WAIT_FOR_TEXT_KEYS = keys("text", "gone", "exact", "timeout_ms");
+    static final Set<String> TAP_TEXT_KEYS = keys("text", "exact", "index", "timeout_ms");
+    static final Set<String> READ_LIST_KEYS = keys(
             "direction", "max_scrolls", "max_items", "within", "item_res_id",
             "stop_on_text", "exact", "stop_regex", "group_selector", "return_tree", "settle");
-    private static final Set<String> GLOBAL_ACTION_KEYS = keys("action", "return_tree", "settle");
+    static final Set<String> GLOBAL_ACTION_KEYS = keys("action", "return_tree", "settle");
 
     static boolean hasValue(JSONObject p, String key) {
         return p != null && p.has(key) && !p.isNull(key);
@@ -660,7 +669,8 @@ public class PhoneAccessibilityService extends AccessibilityService {
         switch (key) {
             case "grid": case "only_interactive": case "editable": case "clickable":
             case "raw": case "long_click": case "double_click": case "return_tree": case "return_screenshot":
-            case "append": case "ime_fallback": case "submit": case "exact": case "allow_deep_link":
+            case "append": case "ime_fallback": case "submit": case "exact": case "gone": case "allow_deep_link":
+            case "stop_on_error": case "return_screen":
             case "only_replyable": case "allow_duplicate":
                 strictBool(p, key, input);
                 return;
@@ -679,6 +689,9 @@ public class PhoneAccessibilityService extends AccessibilityService {
                 return;
             case "scale": case "zoom":
                 valid = v instanceof Number;
+                break;
+            case "steps":
+                valid = v instanceof JSONArray;
                 break;
             case "crop":
                 valid = v instanceof JSONObject;
@@ -2351,6 +2364,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
                         "DroidPod is asking for screenshot permission on the phone.");
             }
             boolean compact = !"json".equals(p.optString("format", "compact"));
+            boolean lite = "lite".equals(p.optString("format", "compact"));
             boolean onlyInteractive = p.optBoolean("only_interactive", true);
             int limit = Math.max(10, Math.min(p.optInt("max_nodes", 120), 300));
 
@@ -2367,7 +2381,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
             JSONObject screen = new JSONObject();
             cap.screen = screen;
-            screen.put("format", compact ? "compact" : "json");
+            screen.put("format", lite ? "lite" : compact ? "compact" : "json");
             screen.put("package", cap.snap.fgPkg);
             if (root != null && !cap.snap.rootPkg.isEmpty() && !cap.snap.rootPkg.equals(cap.snap.fgPkg)) {
                 screen.put("tree_package", cap.snap.rootPkg);
@@ -2441,7 +2455,9 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
             boolean[] truncated = {false};
             int[] hidden = {0};
-            List<ScreenTree.N> kept = ScreenTree.lines(root, onlyInteractive, truncated, hidden, deadline);
+            List<ScreenTree.N> kept = lite
+                    ? ScreenTree.liteLines(root, onlyInteractive, truncated, hidden, deadline)
+                    : ScreenTree.lines(root, onlyInteractive, truncated, hidden, deadline);
 
             int omitted = 0;
             if (kept.size() > limit) {
@@ -2463,7 +2479,8 @@ public class PhoneAccessibilityService extends AccessibilityService {
                 count++;
                 if (compact) {
                     if (lines.length() > 0) lines.append('\n');
-                    ScreenTree.appendLine(lines, id, n);
+                    if (lite) ScreenTree.appendLiteLine(lines, id, n);
+                    else ScreenTree.appendLine(lines, id, n);
                 } else {
                     nodes.put(ScreenTree.nodeJson(id, n));
                 }
@@ -2551,8 +2568,8 @@ public class PhoneAccessibilityService extends AccessibilityService {
         boundedInt(p, "max_nodes", 120, 10, 300, false);
         if (hasValue(p, "format")) {
             Object fmt = p.opt("format");
-            if (!(fmt instanceof String) || (!"compact".equals(fmt) && !"json".equals(fmt))) {
-                throw BridgeException.failed("invalid_args", "format must be compact or json.");
+            if (!(fmt instanceof String) || (!"compact".equals(fmt) && !"lite".equals(fmt) && !"json".equals(fmt))) {
+                throw BridgeException.failed("invalid_args", "format must be compact, lite or json.");
             }
         }
         SettleMode mode = parseSettle(p, false);
@@ -3091,12 +3108,26 @@ public class PhoneAccessibilityService extends AccessibilityService {
      */
     private AccessibilityNodeInfo resolveSelector(Selector sel, boolean longClick, boolean editable, JSONObject p)
             throws Exception {
+        return resolveSelector(sel, longClick, editable, p, false);
+    }
+
+    /**
+     * The same resolution; with exactOnly, substring matches are dropped and only
+     * an exact match of the selector's text or description counts.
+     */
+    private AccessibilityNodeInfo resolveSelector(Selector sel, boolean longClick, boolean editable, JSONObject p,
+            boolean exactOnly) throws Exception {
         AccessibilityNodeInfo root = getActiveRoot();
         if (root == null) {
             throw BridgeException.notSent("no_active_window", "No active window to search.").withScreen();
         }
         List<Hit> hits = collectMatches(root, sel);
         if (hits == null) throw noMatch(sel, "no container matches within");
+        if (exactOnly) {
+            List<Hit> exact = new ArrayList<>();
+            for (Hit h : hits) if (h.quality == Selector.EXACT) exact.add(h);
+            hits = exact;
+        }
         if (editable) {
             List<Hit> fields = new ArrayList<>();
             for (Hit h : hits) if (h.node.isEditable()) fields.add(h);
@@ -3953,6 +3984,16 @@ public class PhoneAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo target = nodeId != null
                 ? resolveNode(nodeId)
                 : resolveSelector(sel, longClick, false, p);
+        return clickNode(target, p, before, settleMode, longClick, doubleClick, Long.MAX_VALUE);
+    }
+
+    /**
+     * Taps one resolved node: the accessibility action or a gesture on its centre,
+     * once. Shared by click and tap_text.
+     */
+    private JSONObject clickNode(AccessibilityNodeInfo target, JSONObject p, Snapshot before, SettleMode settleMode,
+            boolean longClick, boolean doubleClick, long deadline) throws Exception {
+        JSONObject out = new JSONObject();
         if (!target.isEnabled()) {
             throw BridgeException.notSent("node_disabled", "The target is disabled.").withScreen();
         }
@@ -3974,7 +4015,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
             out.put("method", "gesture_double_tap");
             out.put("x", cx);
             out.put("y", cy);
-            finishAction(out, before, now(), p);
+            finishAction(out, before, now(), p, deadline);
             return out;
         }
 
@@ -4000,7 +4041,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
                 out.put("outcome", BridgeException.SENT);
                 out.put("method", "accessibility_action");
                 if (!actionable.equals(target)) out.put("promoted_to_parent", true);
-                finishAction(out, before, at, p);
+                finishAction(out, before, at, p, deadline);
                 return out;
             }
             if (took > SLOW_ACTION_MS) {
@@ -4026,7 +4067,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
             out.put("method", preferGesture ? "gesture_web" : "gesture_bounds_fallback");
             out.put("x", cx);
             out.put("y", cy);
-            finishAction(out, before, now(), p);
+            finishAction(out, before, now(), p, deadline);
             return out;
         }
         if (preferGesture && actionable != null) {
@@ -4041,7 +4082,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
                 out.put("outcome", BridgeException.SENT);
                 out.put("method", "accessibility_action");
                 if (!actionable.equals(target)) out.put("promoted_to_parent", true);
-                finishAction(out, before, at, p);
+                finishAction(out, before, at, p, deadline);
                 return out;
             }
             if (took > SLOW_ACTION_MS) {
@@ -4051,6 +4092,175 @@ public class PhoneAccessibilityService extends AccessibilityService {
             }
         }
         throw BridgeException.notSent("not_visible", "The target is off screen.").withScreen();
+    }
+
+    /** The same parameters with format lite, for screens attached to tap_text. */
+    private static JSONObject liteParams(JSONObject p) throws Exception {
+        JSONObject q = new JSONObject(p.toString());
+        q.put("format", "lite");
+        return q;
+    }
+
+    /**
+     * A fingerprint of what is on screen that changes when content changes: the
+     * window bounds and a BFS sample of visible nodes' bounds, child counts and
+     * redacted text, description and state (shownText keeps passwords and protected
+     * apps empty). No event timestamps: our own TYPE_VIEW_CLICKED is not a change.
+     */
+    private String contentSignature(long sampleDeadline) {
+        long limit = Math.min(now() + LAYOUT_SAMPLE_BUDGET_MS, sampleDeadline);
+        String winSig = windowsSignature(limit);
+        AccessibilityNodeInfo root = now() < limit ? getActiveRoot(limit) : null;
+        if (root == null || isProtectedNode(root)) return null;
+        StringBuilder sb = new StringBuilder(winSig == null ? "~" : winSig);
+        sb.append(":p").append(foregroundPackage());
+        {
+            Rect b = new Rect();
+            int hash = 17;
+            int nodes = 1;
+            int inspected = 0;
+            int opened = 0;
+            ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
+            q.add(root);
+            while (!q.isEmpty() && nodes < LAYOUT_SAMPLE_NODES && inspected < LAYOUT_MAX_INSPECT) {
+                if (now() >= limit) return null;
+                AccessibilityNodeInfo n = q.poll();
+                int cc = n.getChildCount();
+                hash = 31 * hash + cc;
+                for (int i = 0; i < cc && nodes < LAYOUT_SAMPLE_NODES; i++) {
+                    if (inspected >= LAYOUT_MAX_INSPECT) break;
+                    if (now() >= limit) return null;
+                    inspected++;
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c == null || isProtectedNode(c)) continue;
+                    if (!c.isVisibleToUser()) {
+                        if (opened < LAYOUT_SAMPLE_NODES && Visibility.opens(n, c)) {
+                            opened++;
+                            q.add(c);
+                        }
+                        continue;
+                    }
+                    nodes++;
+                    c.getBoundsInScreen(b);
+                    String[] td = shownText(c);
+                    hash = 31 * hash + b.left;
+                    hash = 31 * hash + b.top;
+                    hash = 31 * hash + b.right;
+                    hash = 31 * hash + b.bottom;
+                    hash = 31 * hash + td[0].hashCode();
+                    hash = 31 * hash + td[1].hashCode();
+                    hash = 31 * hash + (c.isChecked() ? 1 : 0) + (c.isEnabled() ? 2 : 0)
+                            + (c.isSelected() ? 4 : 0) + (c.isFocused() ? 8 : 0);
+                    q.add(c);
+                }
+            }
+            sb.append(":r").append(root.getWindowId()).append(':').append(nodes).append(':').append(hash);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * One call: tap the single control whose text or description matches, wait
+     * up to timeout_ms for the content to change, let it settle fast and return
+     * the lite tree. Nothing is tapped on 0 matches (no_match) or on several
+     * distinct targets without index (ambiguous_selector).
+     */
+    public JSONObject tapText(JSONObject p, long deadline) throws Exception {
+        validateOptions(p, TAP_TEXT_KEYS, true, "phone.tapText", null);
+        String text = p.optString("text", "");
+        boolean exact = p.optBoolean("exact", false);
+        Integer index = strictInt(p, "index", true);
+        long timeout = boundedInt(p, "timeout_ms", TAP_TEXT_WAIT_MS, 0, TAP_TEXT_MAX_MS, true);
+        guardInput(false);
+        long waitEnd = deadline == Long.MAX_VALUE ? Long.MAX_VALUE
+                : Math.max(now(), deadline - TREE_RESERVE_MS - FAST_SETTLE_MAX_MS);
+        guardScreen(true, waitEnd);
+        Snapshot before = snapshot();
+        long start = now();
+        JSONObject lite = liteParams(p);
+        Selector sel = new Selector(text, null, null, null, null, null, null, null, null, index);
+        AccessibilityNodeInfo target;
+        try {
+            target = resolveSelector(sel, false, false, lite, exact);
+        } catch (BridgeException e) {
+            if (e.attachScreen) e.put("screen", capture(lite, deadline).screen);
+            throw e;
+        }
+        if (!target.isEnabled()) {
+            throw BridgeException.notSent("node_disabled", "The target is disabled.")
+                    .put("screen", capture(lite, deadline).screen);
+        }
+        if (!target.isClickable() && !target.isLongClickable() && !isWebContentNode(target)) {
+            throw BridgeException.notSent("not_clickable",
+                    "The matching text is not inside a clickable control.")
+                    .put("screen", capture(lite, deadline).screen);
+        }
+        ScreenTree.N tapped = ScreenTree.describe(target);
+        JSONObject tappedJson = new JSONObject();
+        tappedJson.put("class", tapped.cls);
+        String tl = ScreenTree.label(tapped);
+        if (!tl.isEmpty()) tappedJson.put("text", ScreenTree.clip(tl, 80));
+        if (!tapped.desc.isEmpty()) tappedJson.put("desc", ScreenTree.clip(tapped.desc, 80));
+        if (!tapped.resId.isEmpty()) tappedJson.put("res_id", tapped.resId);
+        tappedJson.put("bounds", ScreenTree.boundsJson(tapped.b));
+        // clickNode's own settle and capture are turned off; tap_text waits for a real change itself.
+        JSONObject cp = new JSONObject(p.toString());
+        cp.put("settle", "none");
+        cp.put("return_tree", false);
+        String beforeSig = timeout > 0 ? contentSignature(waitEnd) : null;
+        long at = now();
+        JSONObject out;
+        try {
+            out = clickNode(target, cp, before, SettleMode.NONE, false, false, deadline);
+        } catch (BridgeException e) {
+            if (e.attachScreen) e.put("screen", capture(lite, deadline).screen);
+            throw e;
+        }
+        boolean changed = false;
+        long nextPoll = at;
+        long pollEnd = Math.min(waitEnd, at + timeout);
+        while (timeout > 0 && now() < pollEnd && !Thread.currentThread().isInterrupted()) {
+            long revision = uiRevision;
+            refreshCache();
+            long t = now();
+            if (t >= nextPoll) {
+                // The screen can turn protected or private while waiting: stop before reading it.
+                // The tap already went out, so this is never reported as not_sent.
+                if (BrowserDisplay.privateScreen()) {
+                    throw BridgeException.unknown("protected_ui", "The on-device browser became private after the tap.")
+                            .put("tapped", true);
+                }
+                try {
+                    guardScreen(false, waitEnd);
+                } catch (BridgeException e) {
+                    throw BridgeException.unknown(e.code, e.getMessage()).put("tapped", true);
+                }
+                String sig = contentSignature(pollEnd);
+                if (beforeSig != null && sig != null && !sig.equals(beforeSig)) {
+                    changed = true;
+                    break;
+                }
+                nextPoll = Math.min(pollEnd, t + TAP_TEXT_POLL_MS);
+            }
+            awaitRescan(revision, now() + WAIT_EVENT_GAP_MS, Math.min(pollEnd, nextPoll));
+        }
+        out.put("tapped", tappedJson);
+        if (changed) {
+            long settleDeadline = deadline == Long.MAX_VALUE ? Long.MAX_VALUE
+                    : Math.max(now(), deadline - TREE_RESERVE_MS);
+            settleForAction(at, SettleMode.FAST, true, settleDeadline);
+        } else {
+            refreshCache();
+        }
+        Capture cap = capture(lite, deadline);
+        out.put("changed", changed);
+        out.put("waited_ms", now() - start);
+        if (before != null) {
+            out.put("window_changed", !before.sameWindow(cap.snap));
+            out.put("app_changed", !eq(before.fgPkg, cap.snap.fgPkg));
+        }
+        out.put("screen", cap.screen);
+        return out;
     }
 
     /**
@@ -6496,6 +6706,85 @@ public class PhoneAccessibilityService extends AccessibilityService {
         String[] td = shownText(s.match);
         s.matched = !td[0].isEmpty() ? td[0] : td[1];
         return s;
+    }
+
+    // Validate nested selectors before a batch can deliver any earlier input.
+    static void validateBatchTarget(JSONObject args, String key, boolean field) throws BridgeException {
+        Object raw = args.opt(key);
+        if (raw == null) return;
+        if (raw instanceof String) {
+            if ("within".equals(key) && ((String) raw).startsWith("#") && Selector.blank(((String) raw).substring(1))) {
+                throw BridgeException.notSent("invalid_args", "Missing container resource id.");
+            }
+            return;
+        }
+        JSONObject sel = args.optJSONObject(key);
+        if (sel == null || sel.has(RpcDispatcher.PARAM_CALLER_ID)) {
+            throw BridgeException.notSent("invalid_args", "Invalid " + key + " selector.");
+        }
+        boolean target = "target".equals(key);
+        validateOptions(sel, target ? SELECTOR_KEYS : SELECTOR_BASE_KEYS, true, "phone.batch " + key, null);
+        if (field && sel.has("editable") && !sel.optBoolean("editable")) {
+            throw BridgeException.notSent("invalid_args", "A type target must be editable.");
+        }
+        if (target) validateBatchTarget(sel, "within", false);
+        for (String k : SELECTOR_BASE_KEYS) if (sel.has(k)) return;
+        throw BridgeException.notSent("invalid_args", "Missing selector in " + key + ".");
+    }
+
+    public JSONObject waitForText(JSONObject p, long deadline) throws Exception {
+        validateOptions(p, WAIT_FOR_TEXT_KEYS, false, "phone.waitForText", null);
+        String text = optQuery(p, "text", false);
+        if (text == null) throw BridgeException.failed("invalid_args", "text is required.");
+        boolean gone = p.optBoolean("gone", false);
+        boolean exact = p.optBoolean("exact", false);
+        long timeout = boundedInt(p, "timeout_ms", WAIT_FOR_TEXT_MS, 0, WAIT_FOR_TEXT_MAX_MS, false);
+        long start = now();
+        long end = timeout == 0 ? start : Math.min(start + timeout,
+                deadline == Long.MAX_VALUE ? Long.MAX_VALUE : deadline - TREE_RESERVE_MS);
+        long nextPoll = start;
+        boolean matched = false;
+        while (true) {
+            long revision = uiRevision;
+            refreshCache();
+            // Poll-time guards: a pause (even a quick pause/resume), the private browser or a
+            // protected app ends the wait before another screen read.
+            if (InputPauseGuard.blocked(this)) {
+                throw BridgeException.guarded("paused", "DroidPod is paused on the phone.");
+            }
+            if (BrowserDisplay.privateScreen()) {
+                throw BridgeException.guarded("protected_ui", "The on-device browser is private.");
+            }
+            guardScreen(false, deadline);
+            AccessibilityNodeInfo root = getActiveRoot(deadline, !gone);
+            boolean present = root != null && scan(root, text, exact).match != null;
+            if (gone ? root != null && !present : present) {
+                matched = true;
+                break;
+            }
+            long checked = now();
+            if (checked >= end) break;
+            if (checked >= nextPoll) nextPoll = Math.min(end, checked + WAIT_FOR_TEXT_POLL_MS);
+            awaitRescan(revision, checked + WAIT_EVENT_GAP_MS, nextPoll);
+        }
+        // Cut short by the RPC budget before the requested timeout: say so instead of reporting
+        // a plain timeout the caller could mistake for a settled answer.
+        if (!matched && timeout > 0 && end < start + timeout) {
+            throw BridgeException.failed("deadline_exceeded", "wait_for_text ran out of RPC budget.");
+        }
+        JSONObject out = new JSONObject();
+        out.put("matched", matched);
+        out.put("waited_ms", now() - start);
+        Capture cap = capture(new JSONObject().put("format", "lite"), deadline);
+        String screenError = cap.screen.optString("error", "");
+        if ("blocked_app".equals(screenError)) {
+            throw BridgeException.blockedApp(cap.screen.optString("blocked_package", ""));
+        }
+        if ("protected_ui".equals(screenError)) {
+            throw BridgeException.guarded("protected_ui", "The screen became protected while waiting.");
+        }
+        out.put("screen", cap.screen);
+        return out;
     }
 
     /** Keys that turn phone_wait's text into a selector condition (see {@link #waitFor}). */

@@ -640,6 +640,7 @@ type exporter struct {
 	stack               map[*goja.Object]bool
 	jsonParams          bool
 	rejectUndefinedKeys map[string]bool
+	allowArrays         bool
 }
 
 type undefinedPropError struct {
@@ -731,7 +732,7 @@ func (e *exporter) value(v goja.Value, depth int) (any, error) {
 		if depth == 0 || obj.Prototype() != e.s.arrayPrototype {
 			return nil, errOptionObject
 		}
-	} else if e.rejectUndefinedKeys != nil {
+	} else if e.rejectUndefinedKeys != nil && !(e.allowArrays && depth > 0 && obj.ClassName() == "Array" && obj.Prototype() == e.s.arrayPrototype) {
 		if obj.ExportType() != reflect.TypeOf(map[string]any{}) || obj.ClassName() != "Object" {
 			return nil, errOptionObject
 		}
@@ -1186,6 +1187,7 @@ func (s *scriptRun) objArg(name string, mutating bool, v goja.Value) map[string]
 	}
 	e := s.newExporter(maxScriptResultBytes)
 	e.rejectUndefinedKeys = strictDefinedKeys
+	e.allowArrays = name == "batch"
 	x, err := e.export(v)
 	if err != nil {
 		if errors.Is(err, errOptionObject) {
@@ -1490,6 +1492,12 @@ func (s *scriptRun) call(name, action string, mutating bool, params map[string]a
 	// A guard can also answer inside the result: the tree a step returns
 	// (screen.error), or the reason a loop stopped (stopped_by). Those end
 	// the script the same way as a top-level error_code.
+	// These stops are terminal for a batch only. Keep other calls catchable.
+	if action == "batch" && (code == "deadline_exceeded" || code == "screen_off" || code == "busy" ||
+		code == "accessibility_disabled" || code == "update_running" || code == "blocked_notification") {
+		s.stop(code, optString(m, "error"), name)
+		return nil
+	}
 	if fatal := nestedFatalCode(m); fatal != "" {
 		msg, _ := m["error"].(string)
 		if msg == "" {

@@ -30,7 +30,7 @@ const (
 // phoneBudgetFor is the budget tsfunnel asks the phone to keep for action.
 func phoneBudgetFor(action string) int64 {
 	switch action {
-	case "read_list", "browser_open", "browser_goto", "browser_back", "browser_reload", "browser_wait":
+	case "read_list", "batch", "browser_open", "browser_goto", "browser_back", "browser_reload", "browser_wait":
 		return longPhoneBudgetMs
 	}
 	return phoneBudgetMs
@@ -137,8 +137,9 @@ var knownRPCActions = map[string]bool{
 	"browser_owner_end":        true,
 	"browser_revoke":           true,
 
+	"wait_for_text": true, "batch": true,
 	"status": true, "get_tree": true, "find": true, "read_text": true, "screenshot": true, "wait": true,
-	"click": true, "type": true, "clipboard": true, "scroll": true, "drag": true,
+	"click": true, "tap_text": true, "type": true, "clipboard": true, "scroll": true, "drag": true,
 	"pinch": true, "key": true, "global_action": true, "open_app": true, "open_url": true,
 	"list_apps": true, "get_notifications": true, "reply_notification": true, "notification_action": true, "read_list": true,
 	"files": true, "release": true, "update": true, "pairing_code": true,

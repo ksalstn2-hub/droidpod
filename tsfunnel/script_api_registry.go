@@ -22,11 +22,14 @@ type operation struct {
 var operations = []operation{
 	{"phone", "read", "get_tree", false, "", "(options?: $): Screen", "JSON by default, up to 120 interactive nodes. Compact format returns a text tree. New trees invalidate node_id.", "return phone.read()"},
 	{"phone", "wait", "wait", false, "text", "(condition: string | $, options?: $): { matched: true, screen?: CompactScreen }", "Wait 5000 ms by default, 0 checks once. Throws wait_timeout. No tree by default.", `phone.wait({hint:"Note"})`},
+	{"phone", "waitForText", "wait_for_text", false, "text", "(text: string | $, options?: Partial<$>): WaitForTextResult", "Waits on the phone up to timeout_ms (default 3000, max 10000; 0 checks once) until the text appears, or disappears with gone:true, waking on screen events. Returns matched, waited_ms and the lite screen. A timeout is not an error (matched:false). Stops at once on a protected app, the private browser or pause.", `return phone.waitForText("Done")`},
 	{"phone", "readList", "read_list", true, "", "(options?: $): Action & {items: readonly ListRow[], count: number, scrolls: number, reached_end: boolean, truncated: boolean, stopped_by?: string}", "Scroll down up to 10 times by default. Check stopped_by and truncated.", "return phone.readList({max_scrolls:2})"},
 	{"phone", "find", "find", false, "text", "(selector: string | $, options?: $): {matches: readonly FoundNode[], count: number, truncated?: boolean, package: string}", "Up to 50 matching nodes by default. Use index to choose by reading order.", `return phone.find("Send")`},
 	{"phone", "readText", "read_text", false, "text", "(target: number | string | $, options?: $): {text: string, truncated: boolean}", "Read one current node ID or the first best selector match (index is zero-based). A tree ID includes folded labels. Select a child directly for its own text. take selects text, desc or hint. max_text_len counts Unicode code points.", `return phone.readText({res_id:"body"}, {max_text_len:4000})`},
 	{"phone", "readField", "", false, "", "(selector: string | FindOptions, options?: {take?: 'text'|'desc'|'hint'|'res_id'|'class', regex?:string, flags?:string, index?:number}): string | null", "First match, text then desc. Throws no_match for missing node. Regex returns first group or null on mismatch.", `return phone.readField("Total")`},
 	{"phone", "click", "click", true, "text", "(selector: string | number | $, options?: $): Action", "Choose one selector, node_id or x/y pair. Use screenshot_id with coord_space 'screenshot' for image pixels. For a single x/y tap, raw:true skips the covering window check and may tap another app. Never retry automatically with raw:true.", `return phone.click({text:"Send"})`},
+	{"phone", "tapText", "tap_text", true, "text", "(text: string | $, options?: Partial<$>): TapTextResult", "One call: taps the single control whose text or description matches (exact:true for exact only; index picks among several in reading order, otherwise ambiguous_selector and no tap) and waits up to timeout_ms (default 2000, max 5000) for the screen to change. Returns the settled lite tree. no_match taps nothing.", `return phone.tapText("Send")`},
+	{"phone", "batch", "batch", true, "", "(options: $): BatchResult", "Run up to 8 allowlisted steps in one RPC: tap_text, wait_for_text, click, type, scroll, key (no paste/select_all), global_action (back/home/recents only), get_tree, sleep (<=2000 ms). Pause and Sensitive App Guard are checked before every step; a guard stops the batch. Returns ok, completed or stopped_at, results and the final lite screen. A failed step is returned as ok:false (inspect stopped_at and results), not thrown.", `return phone.batch({steps:[{action:"tap_text",args:{text:"Next"}},{action:"wait_for_text",args:{text:"Done"}}]})`},
 	{"phone", "type", "type", true, "text", "(text: string | $, options?: $): Action & {value_matches?: boolean | null}", "Replace the focused field by default. Nest selectors under target. Verify before repeating append or submit.", `return phone.type("Hello",{target:{hint:"Note"}})`},
 	{"phone", "scroll", "scroll", true, "direction", "(direction?: $['direction'] | $, options?: $): Action & {found?: boolean, match?: PhoneNode}", "Down by default. Use until_text or a coordinate swipe, separately. Catch reached_end to stop scrolling.", `return phone.scroll("down",{until_text:"Network"})`},
 	{"phone", "drag", "drag", true, "", "(options: $): Action", "Supply from/to selectors, node IDs or coordinates. Default hold 500 ms.", `return phone.drag({from:"Item",to:"Folder"})`},
@@ -81,6 +84,17 @@ interface Screen {
  windows:readonly {type:string; package?:string; title?:string; bounds:readonly number[]; active?:boolean}[]
 }
 interface CompactScreen extends Omit<Screen,"nodes"> { format:"compact"; tree:string }
+interface LiteScreen extends Omit<Screen,"nodes"> { format:"lite"; tree:string }
+interface WaitForTextResult { matched:boolean; waited_ms:number; screen?: LiteScreen; [key:string]:unknown }
+interface BatchResult {
+ ok:boolean; completed?:number; stopped_at?:number; outcome?:"sent"|"not_sent"|"unknown"
+ results:readonly Record<string, unknown>[]; screen?:LiteScreen
+ error_code?:string; error?:string; screen_skipped?:string; [key:string]:unknown
+}
+interface TapTextResult {
+ outcome:"sent"|"not_sent"|"unknown"; screen?: LiteScreen; changed?: boolean; waited_ms?: number; method?: string
+ tapped?: { class:string; text?:string; desc?:string; res_id?:string; bounds?:readonly number[] }; [key:string]:unknown
+}
 interface Action { outcome:"sent"|"not_sent"|"unknown"; screen?: CompactScreen; window_changed?:boolean; app_changed?:boolean; [key:string]:unknown }
 `
 const browserTypes = `  type PageLabel = ` + "`" + `p${number}` + "`" + `
@@ -159,6 +173,12 @@ func optionType(p map[string]any) string {
 	if p["type"] == "integer" {
 		return "number"
 	}
+	if p["type"] == "array" {
+		if items, ok := p["items"].(map[string]any); ok {
+			return optionType(items) + "[]"
+		}
+		return "unknown[]"
+	}
 	return p["type"].(string)
 }
 func apiDeclarations(target string) string {
@@ -188,6 +208,7 @@ func apiDeclarations(target string) string {
 			if o.receiver == ns {
 				if ns == "phone" && o.name == "read" {
 					b.WriteString("read(options: ReadOptions & {format:'compact'}): CompactScreen\n")
+					b.WriteString("read(options: ReadOptions & {format:'lite'}): LiteScreen\n")
 				}
 				b.WriteString(o.method() + "\n")
 			}

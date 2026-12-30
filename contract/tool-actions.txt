@@ -13,9 +13,12 @@ update | update | yes | control
 phone.read | get_tree | no | read
 phone.readText | read_text | no | read
 phone.wait | wait | no | read
+phone.waitForText | wait_for_text | no | read
 phone.apps | list_apps | no | none
 phone.notifications | get_notifications | no | none
 phone.click | click | yes | control
+phone.tapText | tap_text | yes | control
+phone.batch | batch | yes | control
 phone.clipboard | clipboard | yes | control
 phone.type | type | yes | control
 phone.scroll | scroll | yes | control
