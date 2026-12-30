@@ -200,6 +200,9 @@ public class BatchAndWaitTest {
             assertEquals(BridgeException.NOT_SENT, e.outcome);
         }
         a.clear();
+        // Put the shop back before the pause case. With no app window listed the guard falls
+        // back to the last package it saw (the vault above) and would answer blocked_app.
+        shop();
         // Paused while polling: only the pause bit changes, no window is touched.
         try {
             duringWait(text("Absent"),
