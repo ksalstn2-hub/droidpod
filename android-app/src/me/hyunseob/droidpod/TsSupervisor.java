@@ -237,7 +237,7 @@ final class TsSupervisor {
     }
 
     /** What tsfunnel itself keeps next to the Tailscale node's files: a node reset is not meant for these. */
-    private static final String[] OWN_STATE_FILES = {"mcp-state.json", "scripts.json", "mcp-activity.jsonl"};
+    private static final String[] OWN_STATE_FILES = {"mcp-state.json", "scripts.json", "mcp-activity.jsonl", "tls-restart"};
 
     /** Whether name is one of them, or a copy tsfunnel put aside or was writing. */
     static boolean isOwnStateFile(String name) {
