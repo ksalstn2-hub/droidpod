@@ -16,6 +16,7 @@ phone.wait | wait | no | read
 phone.apps | list_apps | no | none
 phone.notifications | get_notifications | no | none
 phone.click | click | yes | control
+phone.tapText | tap_text | yes | control
 phone.clipboard | clipboard | yes | control
 phone.type | type | yes | control
 phone.scroll | scroll | yes | control

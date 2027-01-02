@@ -282,6 +282,24 @@ final class ScreenTree {
         return self || below;
     }
 
+    /**
+     * The lite pass: like {@link #selectLines}, but an unlabeled wrapper that
+     * holds listed nodes is dropped even when it carries a resource id, unless it
+     * is an input, a list, a checkable or focused control itself.
+     */
+    static boolean selectLite(N n, boolean onlyInteractive) {
+        boolean below = false;
+        for (N k : n.kids) below |= selectLite(k, onlyInteractive);
+        boolean self = !n.hidden && !n.consumed && n.b.width() >= 6 && n.b.height() >= 6
+                && (!onlyInteractive || n.interactive() || n.labeled());
+        if (self && onlyInteractive && below && !n.labeled()
+                && !n.editable && !n.scrollable && !n.checkable && !n.focused) {
+            self = false;
+        }
+        n.keep = self;
+        return self || below;
+    }
+
     static void flatten(N n, List<N> out) {
         n.order = out.size();
         out.add(n);
@@ -301,6 +319,21 @@ final class ScreenTree {
         List<N> flat = new ArrayList<>();
         flatten(top, flat);
 
+        List<N> kept = new ArrayList<>();
+        for (N n : flat) {
+            if (n.keep) kept.add(n);
+        }
+        return kept;
+    }
+
+    /** The nodes of root's window for format "lite", in the order they are on screen. */
+    static List<N> liteLines(AccessibilityNodeInfo root, boolean onlyInteractive, boolean[] truncated, int[] hidden,
+            long limit) {
+        N top = buildTree(root, truncated, hidden, limit);
+        mergeLabels(top);
+        selectLite(top, onlyInteractive);
+        List<N> flat = new ArrayList<>();
+        flatten(top, flat);
         List<N> kept = new ArrayList<>();
         for (N n : flat) {
             if (n.keep) kept.add(n);
@@ -371,6 +404,41 @@ final class ScreenTree {
         if (n.password) sb.append(n.hasValue ? " password(filled)" : " password");
         sb.append(" [").append(n.b.left).append(',').append(n.b.top).append(',')
                 .append(n.b.right).append(',').append(n.b.bottom).append(']');
+    }
+
+    /**
+     * Lite format, one line per node, in the same redacted model as {@link #appendLine}:
+     * an interactive node is `[id]Class "label" d="desc" h="hint" #res_id (cx,cy) flags`
+     * and a static text node is just `"label"`. Bounds stay only as the centre point;
+     * desc is written when it differs from the text, res_id when the node has no label,
+     * hint on editable fields only. Password and protected text are already empty in N.
+     */
+    static void appendLiteLine(StringBuilder sb, int id, N n) {
+        String text = label(n);
+        boolean plain = !n.interactive() && !n.password && !n.focused && !n.selected && n.enabled
+                && (!text.isEmpty() || !n.desc.isEmpty());
+        if (!plain) sb.append('[').append(id).append(']').append(n.cls);
+        if (!text.isEmpty()) {
+            if (!plain) sb.append(' ');
+            sb.append('"').append(oneLine(text, 120)).append('"');
+        }
+        if (!n.desc.isEmpty() && !n.desc.equals(n.text) && !n.desc.equals(text)) {
+            if (!plain || !text.isEmpty()) sb.append(' ');
+            sb.append("d=\"").append(oneLine(n.desc, 80)).append('"');
+        }
+        if (plain) return;
+        if (n.editable && !n.hint.isEmpty()) sb.append(" h=\"").append(oneLine(n.hint, 40)).append('"');
+        if (text.isEmpty() && n.desc.isEmpty() && !n.resId.isEmpty()) sb.append(" #").append(n.resId);
+        sb.append(" (").append(n.b.centerX()).append(',').append(n.b.centerY()).append(')');
+        if (n.clickable) sb.append(" click");
+        if (n.longClickable) sb.append(" long");
+        if (n.editable) sb.append(" edit");
+        if (n.scrollable) sb.append(" scroll");
+        if (n.checkable) sb.append(n.checked ? " check:on" : " check");
+        if (n.focused) sb.append(" focus");
+        if (n.selected) sb.append(" sel");
+        if (!n.enabled) sb.append(" disabled");
+        if (n.password) sb.append(n.hasValue ? " pw:filled" : " pw");
     }
 
     static JSONObject nodeJson(int id, N n) throws Exception {

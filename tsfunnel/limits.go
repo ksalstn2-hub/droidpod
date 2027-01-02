@@ -25,7 +25,7 @@ const (
 	// publicBodyTimeout is how long a request body may take to arrive.
 	publicBodyTimeout = 30 * time.Second
 	// publicHeaderTimeout is how long the request line and headers may take.
-	publicHeaderTimeout = 10 * time.Second
+	publicHeaderTimeout = 20 * time.Second
 	// publicIdleTimeout closes keep-alive connections nobody is using. It is
 	// longer than the idle timeout of the usual HTTP clients, so it is the
 	// client that closes first and no request is lost to the race.

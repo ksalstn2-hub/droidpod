@@ -27,6 +27,7 @@ var operations = []operation{
 	{"phone", "readText", "read_text", false, "text", "(target: number | string | $, options?: $): {text: string, truncated: boolean}", "Read one current node ID or the first best selector match (index is zero-based). A tree ID includes folded labels. Select a child directly for its own text. take selects text, desc or hint. max_text_len counts Unicode code points.", `return phone.readText({res_id:"body"}, {max_text_len:4000})`},
 	{"phone", "readField", "", false, "", "(selector: string | FindOptions, options?: {take?: 'text'|'desc'|'hint'|'res_id'|'class', regex?:string, flags?:string, index?:number}): string | null", "First match, text then desc. Throws no_match for missing node. Regex returns first group or null on mismatch.", `return phone.readField("Total")`},
 	{"phone", "click", "click", true, "text", "(selector: string | number | $, options?: $): Action", "Choose one selector, node_id or x/y pair. Use screenshot_id with coord_space 'screenshot' for image pixels. For a single x/y tap, raw:true skips the covering window check and may tap another app. Never retry automatically with raw:true.", `return phone.click({text:"Send"})`},
+	{"phone", "tapText", "tap_text", true, "text", "(text: string | $, options?: Partial<$>): TapTextResult", "One call: taps the single control whose text or description matches (exact:true for exact only; index picks among several in reading order, otherwise ambiguous_selector and no tap) and waits up to timeout_ms (default 2000, max 5000) for the screen to change. Returns the settled lite tree. no_match taps nothing.", `return phone.tapText("Send")`},
 	{"phone", "type", "type", true, "text", "(text: string | $, options?: $): Action & {value_matches?: boolean | null}", "Replace the focused field by default. Nest selectors under target. Verify before repeating append or submit.", `return phone.type("Hello",{target:{hint:"Note"}})`},
 	{"phone", "scroll", "scroll", true, "direction", "(direction?: $['direction'] | $, options?: $): Action & {found?: boolean, match?: PhoneNode}", "Down by default. Use until_text or a coordinate swipe, separately. Catch reached_end to stop scrolling.", `return phone.scroll("down",{until_text:"Network"})`},
 	{"phone", "drag", "drag", true, "", "(options: $): Action", "Supply from/to selectors, node IDs or coordinates. Default hold 500 ms.", `return phone.drag({from:"Item",to:"Folder"})`},
@@ -81,6 +82,11 @@ interface Screen {
  windows:readonly {type:string; package?:string; title?:string; bounds:readonly number[]; active?:boolean}[]
 }
 interface CompactScreen extends Omit<Screen,"nodes"> { format:"compact"; tree:string }
+interface LiteScreen extends Omit<Screen,"nodes"> { format:"lite"; tree:string }
+interface TapTextResult {
+ outcome:"sent"|"not_sent"|"unknown"; screen?: LiteScreen; changed?: boolean; waited_ms?: number; method?: string
+ tapped?: { class:string; text?:string; desc?:string; res_id?:string; bounds?:readonly number[] }; [key:string]:unknown
+}
 interface Action { outcome:"sent"|"not_sent"|"unknown"; screen?: CompactScreen; window_changed?:boolean; app_changed?:boolean; [key:string]:unknown }
 `
 const browserTypes = `  type PageLabel = ` + "`" + `p${number}` + "`" + `
@@ -188,6 +194,7 @@ func apiDeclarations(target string) string {
 			if o.receiver == ns {
 				if ns == "phone" && o.name == "read" {
 					b.WriteString("read(options: ReadOptions & {format:'compact'}): CompactScreen\n")
+					b.WriteString("read(options: ReadOptions & {format:'lite'}): LiteScreen\n")
 				}
 				b.WriteString(o.method() + "\n")
 			}
