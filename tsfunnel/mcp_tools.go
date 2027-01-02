@@ -147,7 +147,7 @@ func inputTargetProp() map[string]any {
 // These are private Android RPC options, also used to generate method types.
 var phoneSchemas = map[string]map[string]any{
 	"get_tree": schema(nil, map[string]any{
-		"format":           withDefault(enumProp("", "compact", "json"), "compact"),
+		"format":           withDefault(enumProp("", "compact", "lite", "json"), "compact"),
 		"only_interactive": withDefault(prop("boolean", ""), true),
 		"max_nodes":        bounded(10, 300, 120, ""),
 		"settle":           settleProp,
@@ -175,6 +175,33 @@ var phoneSchemas = map[string]map[string]any{
 		"return_screenshot": returnScreenshotProp,
 		"return_tree":       returnTreeProp,
 		"settle":            settleProp,
+	}),
+	"wait_for_text": schema([]string{"text"}, map[string]any{
+		"text":       nonblank(""),
+		"gone":       withDefault(prop("boolean", "Wait until the text is gone (default false: wait until it appears)."), false),
+		"exact":      withDefault(prop("boolean", "Accept only an exact text or description match."), false),
+		"timeout_ms": bounded(0, 10000, 3000, "Zero checks once."),
+	}),
+	"batch": schema([]string{"steps"}, map[string]any{
+		"steps": map[string]any{
+			"type": "array", "minItems": 1, "maxItems": 8,
+			"description": "Allowlisted steps run in order inside one RPC (at most 8).",
+			"items": map[string]any{
+				"type": "object", "additionalProperties": false, "required": []string{"action"},
+				"properties": map[string]any{
+					"action": enumProp("", "tap_text", "wait_for_text", "click", "type", "scroll", "key", "global_action", "get_tree", "sleep"),
+					"args":   map[string]any{"type": "object", "additionalProperties": true, "description": "Options of that action. sleep takes {ms} up to 2000."},
+				},
+			},
+		},
+		"stop_on_error": withDefault(prop("boolean", "Stop at the first failed step (default true). A guard always stops the batch."), true),
+		"return_screen": withDefault(prop("boolean", "Attach the final lite screen (default true)."), true),
+	}),
+	"tap_text": schema([]string{"text"}, map[string]any{
+		"text":       nonblank(""),
+		"exact":      withDefault(prop("boolean", "Accept only an exact text or description match."), false),
+		"index":      indexProp,
+		"timeout_ms": bounded(0, 5000, 2000, "Wait for the screen to change. Zero taps and returns the tree."),
 	}),
 	"clipboard": schema([]string{"action"}, map[string]any{
 		"action": enumProp("", "read", "write"),

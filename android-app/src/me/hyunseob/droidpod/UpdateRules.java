@@ -16,7 +16,7 @@ final class UpdateRules {
     private UpdateRules() {
     }
 
-    static final String RELEASES = "https://github.com/HyunSeob/droidpod/releases";
+    static final String RELEASES = "https://github.com/ksalstn2-hub/droidpod/releases";
     /** Redirects to the latest release that is neither a draft nor a pre-release. Unlike GitHub's API, it has no hourly limit per address. */
     static final String LATEST = RELEASES + "/latest";
     static final String SUMS_FILE = "SHA256SUMS.txt";
